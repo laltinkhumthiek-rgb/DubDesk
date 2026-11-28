@@ -18,8 +18,8 @@ const lchip=v=>{if(v==="NA")return `<span class="lchip na"><b>NA</b>No orders fo
 const ORDER_KINDS=[{k:"dub",l:"Dub Only"},{k:"conform",l:"Dub Conforms"},{k:"compliance",l:"Compliance"},{k:"other",l:"Other"}];
 const DAY=86400000;
 
-const S={projects:[],sla:{},tlCfg:{},tlView:"line",db:null,mode:"loading",win:"month",chart:"titles",q:"",status:"",cddWin:"",assetTab:"video",confirmDel:false,loadNote:false,wipView:"list",wipStatus:"",wipQ:""};
-try{const v=localStorage.getItem("dubdesk.wipView");if(["list","cards","board"].includes(v))S.wipView=v}catch(e){}
+const S={projects:[],sla:{},tlCfg:{},tlView:"line",db:null,mode:"loading",win:"month",chart:"titles",q:"",status:"",cddWin:"",assetTab:"video",confirmDel:false,loadNote:false,wipView:"list",wipStatus:"",wipQ:"",delView:"list",delStatus:"",delQ:"",preview:""};
+try{const v=localStorage.getItem("dubdesk.wipView");if(["list","cards","board"].includes(v))S.wipView=v;const w=localStorage.getItem("dubdesk.delView");if(["list","cards"].includes(w))S.delView=w}catch(e){}
 const view=document.getElementById("view");
 
 /* ---------- helpers ---------- */
@@ -123,17 +123,18 @@ async function saveSla(sla){
 function writeErr(e){toast(e&&e.code==="invalid_argument"?"You have view-only access, so changes can't be saved.":e&&e.code==="quota_exceeded"?"Storage is full. Remove old projects and try again.":"Couldn't save. Check your connection and try again.")}
 
 /* ---------- router ---------- */
-function route(){const h=(location.hash||"#dashboard").slice(1)||"dashboard";S.confirmDel=false;side.classList.remove("open");menuBtn.setAttribute("aria-expanded","false");render(h);window.scrollTo(0,0)}
+function route(){const h=(location.hash||"#dashboard").slice(1)||"dashboard";S.confirmDel=false;S.preview="";side.classList.remove("open");menuBtn.setAttribute("aria-expanded","false");render(h);window.scrollTo(0,0)}
 let currentRoute="dashboard";
 function render(h){
   if(h!=null)currentRoute=h;
-  renderPage();renderSide();
+  renderPage();renderSide();renderPreview();
 }
 function renderPage(){
   const r=currentRoute;
   if(r==="new")return renderForm(null);
   if(r==="sla")return renderSla();
   if(r==="wip")return renderWip();
+  if(r==="delivered")return renderDelivered();
   if(r==="metrics")return renderMetrics();
   if(r.startsWith("edit-")){const p=S.projects.find(x=>x.id===r.slice(5));return p?renderForm(p):renderMissing()}
   if(r.startsWith("p-")){const p=S.projects.find(x=>x.id===r.slice(2));return p?renderProject(p):renderMissing()}
@@ -153,6 +154,7 @@ function renderSide(){
   const c=document.getElementById("cWip");c.textContent=active.length;c.classList.toggle("alert",risky>0);c.title=risky?`${risky} at risk`:"";
   const byTitle=(a,b)=>(a.title||"").localeCompare(b.title||"");
   const done=S.projects.filter(p=>DONE.has(p.status));
+  document.getElementById("cDone").textContent=done.length;
   const o=p=>`<option value="${esc(p.id)}" ${p.id===cur?"selected":""}>${esc(p.title)}${p.code?" · "+esc(p.code):""}</option>`;
   document.getElementById("pickProj").innerHTML=`<option value="">${S.projects.length?"Select a project…":"No projects yet"}</option>`+
     (active.length?`<optgroup label="In progress">${active.slice().sort(byTitle).map(o).join("")}</optgroup>`:"")+
@@ -163,25 +165,68 @@ function renderSide(){
 }
 
 /* ---------- shared bits ---------- */
-function projTable(rows){
-  return `<table><thead><tr><th>Title</th><th>S# / Movie</th><th>Service</th><th>Orig. language</th><th>Eps</th><th>Mix ETA</th><th>Global CDD</th><th>Status</th><th>Risk</th></tr></thead><tbody>
+function projTable(rows,noRisk){
+  return `<table><thead><tr><th>Title</th><th>S# / Movie</th><th>Service</th><th>Orig. language</th><th>Eps</th><th>Mix ETA</th><th>Global CDD</th><th>Status</th>${noRisk?"":"<th>Risk</th>"}</tr></thead><tbody>
   ${rows.map(p=>{const r=riskOf(p);return `<tr data-open="${esc(p.id)}" tabindex="0">
     <td><div class="ttl">${esc(p.title)}</div><div class="code">${esc(p.code||"")} · ${esc(p.upid||"")}</div></td>
     <td class="mono">${esc(seasonLabel(p))}</td><td>${esc(p.service||"—")}</td><td>${esc(p.origLang||"—")}</td>
     <td class="mono">${esc(p.eps||"—")}</td><td class="mono">${fd(mixEff(p))}</td><td class="mono">${fd(p.cdd)}</td><td>${pill(p.status)}</td>
-    <td>${r?`<span class="flag ${r.level}">${r.gap}d buffer</span>`:`<span class="faint">—</span>`}</td></tr>`}).join("")}</tbody></table>`;
+    ${noRisk?"":`<td>${r?`<span class="flag ${r.level}">${r.gap}d buffer</span>`:`<span class="faint">—</span>`}</td>`}</tr>`}).join("")}</tbody></table>`;
 }
 function projCard(p,compact){
   const r=riskOf(p);const c=pd(p.cdd);const days=c?Math.round((c-today())/DAY):null;
-  return `<a class="pcard ${r?r.level:""}" href="#p-${esc(p.id)}">
+  return `<a class="pcard ${r?r.level:""}" href="#p-${esc(p.id)}" data-open="${esc(p.id)}">
     <div class="row"><span class="code mono" style="color:var(--cyan);font-size:12px;letter-spacing:.06em">${esc(p.code||"")} · ${esc(seasonLabel(p))}</span>${compact?"":pill(p.status)}</div>
     <span class="ttl">${esc(p.title)}</span>
     <div class="row"><span class="muted" style="font-size:13px">${esc(p.service||"—")} · ${esc(p.origLang||"—")}</span></div>
-    <div class="row"><span><span class="eyebrow" style="font-size:10px">CDD ${fd(p.cdd)}</span><br><span class="big" ${days!=null&&days<0?'style="color:var(--crit)"':""}>${days==null?"—":days<0?Math.abs(days)+"d late":days+"d"}</span></span>
+    <div class="row"><span><span class="eyebrow" style="font-size:10px">CDD ${fd(p.cdd)}</span><br><span class="big" ${!DONE.has(p.status)&&days!=null&&days<0?'style="color:var(--crit)"':""}>${days==null?"—":DONE.has(p.status)?fd(p.cdd).slice(0,6):days<0?Math.abs(days)+"d late":days+"d"}</span></span>
       ${r?`<span class="flag ${r.level}">MIX ${r.gap}d BUFFER</span>`:`<span class="faint mono" style="font-size:12px">Mix ${fd(mixEff(p))}</span>`}</div></a>`;
 }
-view.addEventListener("click",e=>{const t=e.target.closest("[data-open]");if(t&&!e.target.closest("a,button,select,input"))location.hash="p-"+t.dataset.open});
-view.addEventListener("keydown",e=>{const t=e.target.closest&&e.target.closest("[data-open]");if(t&&e.key==="Enter"&&e.target===t)location.hash="p-"+t.dataset.open});
+const PREVIEW_ROUTES=new Set(["wip","delivered"]);
+function openFrom(t,e){
+  if(PREVIEW_ROUTES.has(currentRoute)){if(e)e.preventDefault();if(S.preview!==t.dataset.open)pv.scrollTop=0;S.preview=t.dataset.open;renderPreview();const x=document.getElementById("pvClose");if(x)x.focus({preventScroll:true});return}
+  if(t.tagName!=="A")location.hash="p-"+t.dataset.open;
+}
+view.addEventListener("click",e=>{const t=e.target.closest("[data-open]");if(!t||e.metaKey||e.ctrlKey||e.shiftKey)return;const inner=e.target.closest("a,button,select,input");if(inner&&inner!==t)return;openFrom(t,e)});
+view.addEventListener("keydown",e=>{const t=e.target.closest&&e.target.closest("[data-open]");if(t&&e.key==="Enter"&&e.target===t&&t.tagName!=="A")openFrom(t,e)});
+
+/* ---------- project preview drawer (in progress / delivered pages) ---------- */
+const pv=document.createElement("aside");pv.className="pv";pv.id="pv";pv.setAttribute("role","dialog");pv.setAttribute("aria-label","Project preview");pv.hidden=true;
+const pvBack=document.createElement("div");pvBack.className="pv-back";pvBack.hidden=true;
+document.body.append(pvBack,pv);
+function closePreview(){const id=S.preview;S.preview="";renderPreview();const el=id&&view.querySelector(`[data-open="${CSS.escape(id)}"]`);if(el)el.focus({preventScroll:true})}
+pvBack.onclick=closePreview;
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.preview&&!gOpen&&!e.defaultPrevented)closePreview()});
+function renderPreview(){
+  const p=S.preview&&PREVIEW_ROUTES.has(currentRoute)?S.projects.find(x=>x.id===S.preview):null;
+  if(!p)S.preview="";
+  view.querySelectorAll("[data-open]").forEach(el=>el.classList.toggle("sel",!!p&&el.dataset.open===p.id));
+  pv.hidden=pvBack.hidden=!p;document.body.classList.toggle("pv-open",!!p);
+  if(!p){pv.innerHTML="";return}
+  const r=riskOf(p),done=DONE.has(p.status),o=p.orders||{},c=p.contacts||{},assets=p.assets||[];
+  const tl=timeline(p),ms=tl.filter(x=>x.d.id!=="cdd"),nDone=ms.filter(x=>x.st==="done").length,nLate=ms.filter(x=>x.st==="late").length;
+  const next=ms.find(x=>x.st!=="done"&&x.eff)||ms.find(x=>x.st!=="done");
+  const cd=pd(p.cdd),days=cd?Math.round((cd-today())/DAY):null;
+  const kv=list=>`<dl class="kv">${list.map(([k,v])=>`<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>`;
+  const orders=ORDER_KINDS.map(k=>{const x=o[k.k]||{},langs=x.langs||[];const n=langs.length?realLangs(langs).length:+(x.total||0);
+    return `<div class="pv-ord"><span class="eyebrow">${k.l}</span><b>${n}</b><span class="pv-codes">${langs.length?langs.map(v=>v==="NA"?"NA":esc(langCode(v))).join(" · "):`<span class="faint">${x.validated?esc(x.validated):n?"Languages not listed":"Not filled in"}</span>`}</span></div>`}).join("");
+  const stageN=STAGES.map(s=>[s,assets.filter(a=>(a.stage||"Received")===s).length]);
+  pv.innerHTML=`
+  <div class="pv-top"><div style="min-width:0"><div class="eyebrow mono">${esc(p.code||"")} · ${esc(p.upid||"")} · ${esc(seasonLabel(p))}</div><h2 class="pv-title">${esc(p.title)}</h2>
+    <div class="pv-flags">${pill(p.status)}${r?`<span class="flag ${r.level}">AT RISK · ${r.gap}d buffer</span>`:""}</div></div>
+    <button class="btn sm pv-x" type="button" id="pvClose" aria-label="Close preview">✕</button></div>
+  <div class="pv-actions"><a class="btn primary sm" href="#p-${esc(p.id)}">Open project →</a><a class="btn sm" href="#edit-${esc(p.id)}">Edit</a></div>
+  <div class="pv-dates">${[["Order received",fd(p.orderReceived)],["Mix ETA",fd(mixEff(p))],["Global CDD",fd(p.cdd)],[done?"Status":"Days to CDD",done?esc(p.status):days==null?"—":days<0?`<span style="color:var(--crit)">${Math.abs(days)}d late</span>`:days+"d"]].map(([l,v])=>`<div class="cell"><span class="eyebrow">${l}</span><b>${v}</b></div>`).join("")}</div>
+  <section class="pv-sec"><span class="eyebrow">Timeline</span>
+    <div class="pv-prog"><span class="track"><span class="fill" style="display:block;width:${ms.length?Math.round(nDone/ms.length*100):0}%"></span></span><span class="mono">${nDone}/${ms.length} done${nLate?` · <span style="color:var(--crit)">${nLate} late</span>`:""}</span></div>
+    ${next?`<p class="pv-next">Next: <b>${esc(next.d.l)}</b> <span class="mono">${fd(next.eff)}</span> <span class="st ${next.st}">${esc(next.txt)}</span></p>`:`<p class="pv-next muted">All milestones done.</p>`}</section>
+  <section class="pv-sec"><span class="eyebrow">Content & service</span>${kv([["Service",esc(p.service||"—")],["Language",esc(p.origLang||"—")],["Eps / runtime",`<span class="mono">${esc(p.eps||"—")} · ${esc(p.runtime||"—")}</span>`],["Security",p.tier!==""&&p.tier!=null?"Tier "+esc(p.tier):"—"],["Workflow",esc(p.workflow||"—")],["Genre",(p.genres||[]).map(g=>`<span class="tag">${esc(g)}</span>`).join("")||"—"]])}
+    ${p.synopsis?`<p class="muted pv-syn">${esc(p.synopsis)}</p>`:""}</section>
+  <section class="pv-sec"><span class="eyebrow">Validated orders</span><div class="pv-ords">${orders}</div></section>
+  <section class="pv-sec"><span class="eyebrow">Team</span>${kv([["Client",esc(c.client||"—")],["E2E Sr TM",esc(c.e2e||"—")],["Title mgr",esc(c.tm||"—")],["Primary OM",esc(c.pom||"—")],["Sub OM",esc(c.subom||"—")]])}</section>
+  <section class="pv-sec"><span class="eyebrow">Client assets · ${assets.length}</span>${assets.length?`<div class="pv-stages">${stageN.map(([s,n])=>`<div class="cell"><b>${n}</b><span>${s}</span></div>`).join("")}</div>`:`<p class="faint" style="margin:8px 0 0;font-size:13px">No assets logged yet.</p>`}</section>`;
+  document.getElementById("pvClose").onclick=closePreview;
+}
 
 /* ---------- projects in progress ---------- */
 function renderWip(){
@@ -199,7 +244,7 @@ function renderWip(){
     body=`<div class="board" style="grid-template-columns:repeat(${cols.length},minmax(240px,1fr))">${cols.map(s=>{const list=rows.filter(p=>p.status===s);return `<div class="col"><div class="col-h">${pill(s)}<span class="mono faint">${list.length}</span></div>${list.map(p=>projCard(p,true)).join("")||`<span class="faint" style="font-size:13px;padding:4px">None</span>`}</div>`}).join("")}</div>`}
   else body=`<div class="table-wrap">${projTable(rows)}</div>`;
   view.innerHTML=`
-  <section class="head"><div><div class="eyebrow">Work in progress</div><h1>Projects in progress</h1><p>Everything not yet fully delivered or closed for billing, nearest Global CDD first.</p></div>
+  <section class="head"><div><div class="eyebrow">Work in progress</div><h1>Projects in progress</h1><p>Everything not yet fully delivered or closed for billing, nearest Global CDD first. Click a project to preview it.</p></div>
     <a class="btn primary" href="#new">+ New project</a></section>
   <section class="panel">
     <div class="head">
@@ -216,9 +261,41 @@ function renderWip(){
     </div>
     ${body}
   </section>`;
-  view.querySelectorAll("[data-ws]").forEach(b=>b.onclick=()=>{S.wipStatus=b.dataset.ws;renderWip()});
-  view.querySelectorAll("[data-wv]").forEach(b=>b.onclick=()=>{S.wipView=b.dataset.wv;try{localStorage.setItem("dubdesk.wipView",S.wipView)}catch(e){}renderWip()});
-  const q=document.getElementById("wq");q.oninput=()=>{S.wipQ=q.value;const pos=q.selectionStart;renderWip();const n=document.getElementById("wq");n.focus();n.setSelectionRange(pos,pos)};
+  view.querySelectorAll("[data-ws]").forEach(b=>b.onclick=()=>{S.wipStatus=b.dataset.ws;renderWip();renderPreview()});
+  view.querySelectorAll("[data-wv]").forEach(b=>b.onclick=()=>{S.wipView=b.dataset.wv;try{localStorage.setItem("dubdesk.wipView",S.wipView)}catch(e){}renderWip();renderPreview()});
+  const q=document.getElementById("wq");q.oninput=()=>{S.wipQ=q.value;const pos=q.selectionStart;renderWip();renderPreview();const n=document.getElementById("wq");n.focus();n.setSelectionRange(pos,pos)};
+}
+
+/* ---------- projects delivered ---------- */
+function renderDelivered(){
+  const ST=["Fully Delivered","Closed for Billing"];
+  const all=S.projects.filter(p=>DONE.has(p.status));let rows=all.slice();
+  const counts=Object.fromEntries(ST.map(s=>[s,all.filter(p=>p.status===s).length]));
+  if(S.delStatus)rows=rows.filter(p=>p.status===S.delStatus);
+  if(S.delQ){const q=S.delQ.toLowerCase();rows=rows.filter(p=>[p.title,p.code,p.upid,p.intakeId,p.origLang,p.service].join(" ").toLowerCase().includes(q))}
+  rows.sort((a,b)=>(b.cdd||"").localeCompare(a.cdd||""));
+  const body=!rows.length?`<div class="empty">${all.length?"No delivered projects match.":S.mode==="loading"?"Loading projects…":"Nothing delivered yet. Projects show up here once their status is Fully Delivered or Closed for Billing."}</div>`
+    :S.delView==="cards"?`<div class="cards">${rows.map(p=>projCard(p)).join("")}</div>`:`<div class="table-wrap">${projTable(rows,true)}</div>`;
+  view.innerHTML=`
+  <section class="head"><div><div class="eyebrow">Done</div><h1>Projects delivered</h1><p>Fully delivered or closed for billing, most recent Global CDD first.</p></div></section>
+  <section class="panel">
+    <div class="head">
+      <div class="seg" role="group" aria-label="Status">
+        <button type="button" data-ds="" aria-pressed="${!S.delStatus}">All <span class="mono">${all.length}</span></button>
+        ${ST.map(s=>`<button type="button" data-ds="${s}" aria-pressed="${S.delStatus===s}">${s} <span class="mono">${counts[s]}</span></button>`).join("")}
+      </div>
+      <div class="tools">
+        <input id="dq" type="search" placeholder="Search delivered…" value="${esc(S.delQ)}" aria-label="Search delivered projects">
+        <div class="seg" role="group" aria-label="Project view">
+          ${[["list","List"],["cards","Cards"]].map(([k,l])=>`<button type="button" data-dv="${k}" aria-pressed="${S.delView===k}">${l}</button>`).join("")}
+        </div>
+      </div>
+    </div>
+    ${body}
+  </section>`;
+  view.querySelectorAll("[data-ds]").forEach(b=>b.onclick=()=>{S.delStatus=b.dataset.ds;renderDelivered();renderPreview()});
+  view.querySelectorAll("[data-dv]").forEach(b=>b.onclick=()=>{S.delView=b.dataset.dv;try{localStorage.setItem("dubdesk.delView",S.delView)}catch(e){}renderDelivered();renderPreview()});
+  const q=document.getElementById("dq");q.oninput=()=>{S.delQ=q.value;const pos=q.selectionStart;renderDelivered();renderPreview();const n=document.getElementById("dq");n.focus();n.setSelectionRange(pos,pos)};
 }
 
 /* ---------- metrics ---------- */

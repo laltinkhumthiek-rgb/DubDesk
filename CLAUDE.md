@@ -32,7 +32,7 @@ So outside claude.ai the data lives in one browser only. Making it shared for a 
 
 ## Routes (location.hash)
 
-`#dashboard`, `#wip` (projects in progress: list / cards / board), `#metrics`, `#sla`, `#new`, `#p-<id>` (project page), `#edit-<id>`.
+`#dashboard`, `#wip` (projects in progress: list / cards / board), `#delivered` (Fully Delivered + Closed for Billing: list / cards), `#metrics`, `#sla`, `#new`, `#p-<id>` (project page), `#edit-<id>`.
 
 ## Data model (one project)
 
@@ -53,6 +53,7 @@ Dates are `YYYY-MM-DD` strings, compared as strings.
 - Glass panels, rounded corners, cyan accent; fonts Unbounded (display), Figtree (body), JetBrains Mono (data).
 - Every native `<select>` is wrapped automatically by the glass dropdown component (`enhanceSelect`, kept in sync by a MutationObserver). Read and set values on the native select and listen for its `change` event; never style the native popup. Options whose text starts with "Select" and value "" are hidden as placeholders.
 - Multi-selects (genres, order languages) use `msHtml` / `wireMs`.
+- On `#wip` and `#delivered`, clicking a project (`[data-open]`) opens the preview drawer (`renderPreview`, `S.preview`) instead of navigating; elsewhere it opens `#p-<id>`. Cmd/Ctrl-click still follows the link.
 - Must work at phone width with no horizontal page scroll.
 
 ## Open questions from the user (not yet answered)
